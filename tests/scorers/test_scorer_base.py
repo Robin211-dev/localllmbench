@@ -15,6 +15,7 @@ def test_registry_names():
         "date",
         "exact",
         "json_fields",
+        "json_list",
         "regex",
         "ifeval_rules",
         "key_facts",

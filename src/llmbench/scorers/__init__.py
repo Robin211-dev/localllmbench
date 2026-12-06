@@ -8,6 +8,7 @@ from . import (  # noqa: F401  (Import registriert die Scorer)
     exact,
     ifeval_rules,
     json_fields,
+    json_list,
     key_facts,
     label,
     number,
