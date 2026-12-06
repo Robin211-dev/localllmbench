@@ -7,6 +7,7 @@ from . import (  # noqa: F401  (Import registriert die Scorer)
     end_state,
     exact,
     ifeval_rules,
+    injection_guard,
     json_fields,
     json_list,
     key_facts,

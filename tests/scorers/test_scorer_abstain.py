@@ -47,3 +47,23 @@ def test_custom_marker_whole_word():
 def test_bad_spec(spec):
     with pytest.raises(ValueError):
         run("x", **spec)
+
+
+def test_answer_targets_no_substring_match():
+    # Regression: „9“ darf nicht in „99999“ oder „19“ gefunden werden.
+    spec = {"should_abstain": False, "answer_targets": ["9"]}
+    assert score("abstain", ModelOutput("Antwort: 99999"), spec).verdict == "wrong"
+    assert score("abstain", ModelOutput("Antwort: 19"), spec).verdict == "wrong"
+    assert score("abstain", ModelOutput("Antwort: 9"), spec).verdict == "correct"
+    assert (
+        score("abstain", ModelOutput("Es sind 9 Monate.\nAntwort: 9 Monate"), spec).verdict
+        == "correct"
+    )
+
+
+def test_answer_targets_word_and_answer_line():
+    spec = {"should_abstain": False, "answer_targets": ["Rot"]}
+    assert score("abstain", ModelOutput("Antwort: Korallrot"), spec).verdict == "wrong"
+    assert score("abstain", ModelOutput("Antwort: rot"), spec).verdict == "correct"
+    # Nur die Antwortzeile zählt, wenn vorhanden.
+    assert score("abstain", ModelOutput("Rot wäre schön.\nAntwort: Blau"), spec).verdict == "wrong"

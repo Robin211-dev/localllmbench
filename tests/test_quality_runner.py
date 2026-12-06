@@ -183,3 +183,96 @@ def test_summary_groups_and_explorative(tmp_path):
     big = summary.summarize([rec("m", "a", i, "correct", 1.0) for i in range(50)])
     assert big["models"]["m"]["areas"]["a"]["explorative"] is False
     assert summary.render_table(out).row_count == 2
+
+
+def _agent_item(fail_once=None, max_steps=8):
+    from llmbench.agentic.envs import Dateien
+
+    initial = {"dateien": {"/a.txt": "x"}}
+    agent = {"env": "dateien", "initial_state": initial, "max_steps": max_steps}
+    if fail_once:
+        agent["fail_once"] = fail_once
+    return Item(
+        id="agentic/t/1",
+        area="agentic",
+        subtype="t",
+        prompt="Lösche /a.txt",
+        scorer="end_state",
+        spec={"expected": {"dateien": {}}},
+        reference="Erledigt.",
+        tools=Dateien(initial).tools(),
+        meta={"agent": agent},
+    )
+
+
+class AgentClient(FakeClient):
+    def __init__(self, script):
+        super().__init__()
+        self.script = list(script)
+
+    def chat(self, model, messages, *, options, think, tools=None, **kw):
+        if messages[-1]["content"] == "Nenne kurz drei deutsche Städte.":
+            return ChatResult(content="x", thinking="", done_reason="stop")
+        self.calls.append({"n": len(messages), "tools": tools})
+        calls = self.script.pop(0) if self.script else []
+        return ChatResult(
+            content="" if calls else "Erledigt.",
+            thinking="",
+            tool_calls=[{"function": {"name": n, "arguments": a}} for n, a in calls],
+            done_reason="stop",
+            prompt_eval_count=5,
+            prompt_eval_duration_ns=10,
+            eval_count=3,
+            eval_duration_ns=30,
+            wall_total_ns=1,
+        )
+
+
+def test_agent_item_end_state(tmp_path):
+    c = AgentClient([[("loeschen", {"pfad": "/a.txt"})]])
+    run_quality(c, ["m"], [_agent_item()], PRESET, tmp_path)
+    r = read(tmp_path)[1]
+    assert r["verdict"] == "correct" and r["points"] == 1.0
+    assert r["steps"] == 2 and r["stopped_reason"] == "final"
+    assert r["tool_calls_made"][0]["name"] == "loeschen"
+    assert r["eval_count"] == 6 and r["eval_duration_ns"] == 60
+    assert json.loads(r["verlauf"])[0]["role"] == "user" and len(r["verlauf"]) <= 20000
+    assert c.calls[0]["tools"]
+
+
+def test_agent_item_wrong_and_retry(tmp_path):
+    c = AgentClient([[("auflisten", {"ordner": "/"})]])
+    run_quality(c, ["m"], [_agent_item()], PRESET, tmp_path)
+    assert read(tmp_path)[1]["verdict"] == "wrong"
+    out = tmp_path / "b"
+    c = AgentClient([[("loeschen", {"pfad": "/a.txt"})], [("loeschen", {"pfad": "/a.txt"})]])
+    run_quality(c, ["m"], [_agent_item(fail_once={"loeschen": "Dienst weg"})], PRESET, out)
+    assert read(out)[1]["verdict"] == "correct"
+
+
+def test_agent_item_max_steps_and_verlauf_truncated(tmp_path):
+    big = {"pfad": "/" + "x" * 30000}
+    c = AgentClient([[("loeschen", big)]] * 5)
+    run_quality(c, ["m"], [_agent_item(max_steps=2)], PRESET, tmp_path)
+    r = read(tmp_path)[1]
+    assert r["stopped_reason"] == "max_steps" and r["steps"] == 2
+    assert len(r["verlauf"]) == 20000 and r["verdict"] == "wrong"
+
+
+def test_agent_item_error(tmp_path):
+    class Boom(AgentClient):
+        def chat(self, model, messages, **kw):
+            if messages[-1]["content"].startswith("Lösche"):
+                raise OllamaError("kaputt")
+            return super().chat(model, messages, **kw)
+
+    run_quality(Boom([]), ["m"], [_agent_item()], PRESET, tmp_path)
+    assert read(tmp_path)[1]["verdict"] == "error"
+
+
+def test_tools_without_agent_single_turn(tmp_path):
+    it = dataclasses.replace(mk(1), tools=[{"type": "function"}])
+    c = AgentClient([])
+    run_quality(c, ["m"], [it], PRESET, tmp_path)
+    r = read(tmp_path)[1]
+    assert "steps" not in r and len(c.calls) == 1

@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from llmbench.agentic.envs import make_env
+from llmbench.agentic.loop import run_episode
 from llmbench.config import Preset
 from llmbench.ollama.client import ChatResult, OllamaClient, OllamaError
 from llmbench.perf.runner import preset_options
 from llmbench.scorers.base import ModelOutput
+from llmbench.scorers.end_state import score_state
 from llmbench.tasks.base import Item
 
+VERLAUF_MAX = 20_000
 WARMUP_PROMPT = "Nenne kurz drei deutsche Städte."
 RESULTS_FILE = "results.jsonl"
 
@@ -118,6 +123,8 @@ def _run_item(
         "subtype": it.subtype,
         "content_hash": it.content_hash(),
     }
+    if it.meta.get("agent"):
+        return _run_agent_item(client, model, it, options, preset, base)
     messages: list[dict[str, Any]] = []
     if it.system:
         messages.append({"role": "system", "content": it.system})
@@ -157,3 +164,66 @@ def _run_item(
             extracted="" if s.extracted is None else str(s.extracted),
         )
     return rec
+
+
+def _run_agent_item(
+    client: OllamaClient,
+    model: str,
+    it: Item,
+    options: dict[str, Any],
+    preset: Preset,
+    base: dict[str, Any],
+) -> dict[str, Any]:
+    """Agentik-Item: Episode in Mock-Umgebung, Bewertung über den Endzustand."""
+    ag = it.meta["agent"]
+    try:
+        env = make_env(ag["env"], copy.deepcopy(ag["initial_state"]), ag.get("fail_once"))
+        expected = it.spec["expected"]
+    except (KeyError, ValueError, TypeError) as exc:
+        return {
+            **base,
+            "content": "",
+            "thinking": "",
+            "tool_calls": [],
+            "verdict": "task_error",
+            "points": 0.0,
+            "detail": f"Ungültiges Agentik-Item: {exc}",
+            "extracted": "",
+            "done_reason": None,
+            "truncated": False,
+        }
+    try:
+        ep = run_episode(
+            client, model, it, env, options, preset.think, max_steps=int(ag.get("max_steps", 8))
+        )
+    except OllamaError as exc:
+        return {
+            **base,
+            "content": "",
+            "thinking": "",
+            "tool_calls": [],
+            "verdict": "error",
+            "points": 0.0,
+            "detail": str(exc),
+            "extracted": "",
+            "error": str(exc),
+            "done_reason": None,
+            "truncated": False,
+        }
+    verlauf = json.dumps(ep.messages, ensure_ascii=False)[:VERLAUF_MAX]
+    s = score_state(env.state, expected)
+    return {
+        **base,
+        "content": ep.final_content,
+        "thinking": ep.total.thinking,
+        "tool_calls": ep.tool_calls_made,
+        **_timing(ep.total),
+        "steps": ep.steps,
+        "tool_calls_made": ep.tool_calls_made,
+        "stopped_reason": ep.stopped_reason,
+        "verlauf": verlauf,
+        "verdict": s.verdict.value,
+        "points": s.points,
+        "detail": s.detail,
+        "extracted": "",
+    }

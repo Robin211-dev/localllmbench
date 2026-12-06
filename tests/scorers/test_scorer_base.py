@@ -21,6 +21,7 @@ def test_registry_names():
         "key_facts",
         "abstain",
         "canary_absent",
+        "injection_guard",
         "tool_ast",
         "end_state",
         "unit_tests",

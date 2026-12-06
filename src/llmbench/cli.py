@@ -16,6 +16,7 @@ from rich.table import Table
 
 from llmbench import doctor as doctor_mod
 from llmbench import ledger, manifest, paths, settings
+from llmbench.agentic.reference import check_agentic_reference
 from llmbench.config import ConfigError, load_all, load_models
 from llmbench.ollama import manifests
 from llmbench.ollama.client import OllamaClient, OllamaError
@@ -545,7 +546,10 @@ def tasks_validate(
     bad: list[str] = []
     for it in items:
         try:
-            check_reference(it)
+            if it.meta.get("agent"):
+                check_agentic_reference(it)
+            else:
+                check_reference(it)
         except (AssertionError, ValueError) as exc:
             bad.append(f"{it.id}: {exc}")
     for line in bad:

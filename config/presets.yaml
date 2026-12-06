@@ -24,3 +24,14 @@ presets:
     repeat_penalty: 1.0
     repeat_last_n: 64
     think: false
+  longctx:
+    num_ctx: 32768
+    num_predict: 512
+    temperature: 0
+    seed: 42
+    top_k: 40
+    top_p: 0.9
+    min_p: 0.0
+    repeat_penalty: 1.0
+    repeat_last_n: 64
+    think: false
