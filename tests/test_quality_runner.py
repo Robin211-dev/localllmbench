@@ -1,0 +1,185 @@
+import dataclasses
+import json
+
+import pytest
+
+from llmbench.config import Preset
+from llmbench.ollama.client import ChatResult, OllamaError
+from llmbench.runner import summary
+from llmbench.runner.quality import load_done, run_quality
+from llmbench.tasks.base import Item
+
+PRESET = Preset(num_ctx=2048, num_predict=64, temperature=0, seed=3, think=False)
+
+
+def mk(i: int, spec=None, area="extraction", system=None) -> Item:
+    return Item(
+        id=f"{area}/t/{i}",
+        area=area,
+        subtype="t",
+        prompt=f"Frage {i}",
+        scorer="exact",
+        spec=spec if spec is not None else {"targets": [str(i)]},
+        reference=f"Antwort: {i}",
+        system=system,
+    )
+
+
+class FakeClient:
+    def __init__(self, fail_on=(), reply=None):
+        self.calls = []
+        self.unloads = []
+        self.fail_on = set(fail_on)
+        self.reply = reply
+
+    def unload(self, model):
+        self.unloads.append(model)
+
+    def chat(self, model, messages, *, options, think, tools=None, **kw):
+        self.calls.append(
+            {
+                "model": model,
+                "messages": messages,
+                "options": options,
+                "think": think,
+                "tools": tools,
+            }
+        )
+        text = messages[-1]["content"]
+        if text in self.fail_on:
+            raise OllamaError("kaputt")
+        if self.reply is not None:
+            content = self.reply(text)
+        else:
+            content = "Antwort: " + text.split()[-1] if text.startswith("Frage") else "Hallo"
+        return ChatResult(
+            content=content,
+            thinking="",
+            done_reason="stop",
+            eval_count=10,
+            eval_duration_ns=10**9,
+            wall_total_ns=5,
+            ttft_wall_ns=2,
+        )
+
+
+def read(p):
+    return [json.loads(x) for x in (p / "results.jsonl").read_text().splitlines()]
+
+
+def test_basic_run_and_fields(tmp_path):
+    c = FakeClient()
+    seen = []
+    items = [mk(1, system="sys"), mk(2)]
+    run_quality(c, ["m"], items, PRESET, tmp_path, on_result=seen.append)
+    recs = read(tmp_path)
+    assert recs[0]["phase"] == "warmup"
+    assert [r["verdict"] for r in recs[1:]] == ["correct", "correct"]
+    r = recs[1]
+    for k in (
+        "content_hash",
+        "thinking",
+        "tool_calls",
+        "points",
+        "detail",
+        "extracted",
+        "done_reason",
+        "truncated",
+        "ttft_wall_ns",
+        "decode_tps",
+        "eval_duration_ns",
+    ):
+        assert k in r
+    assert r["truncated"] is False and r["extracted"] == "1"
+    assert len(seen) == 3
+    assert c.calls[1]["messages"][0] == {"role": "system", "content": "sys"}
+    o = c.calls[1]["options"]
+    assert o["num_ctx"] == 2048 and o["num_predict"] == 64 and o["seed"] == 3
+    assert c.calls[1]["think"] is False
+    assert c.unloads == ["m", "m"]
+
+
+def test_written_immediately(tmp_path):
+    class Boom(FakeClient):
+        def chat(self, model, messages, **kw):
+            if messages[-1]["content"] == "Frage 2":
+                assert len(read(tmp_path)) == 2  # warmup + Item 1 bereits auf Platte
+                raise KeyboardInterrupt
+            return super().chat(model, messages, **kw)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_quality(Boom(), ["m"], [mk(1), mk(2)], PRESET, tmp_path)
+    assert len(read(tmp_path)) == 2
+
+
+def test_task_error_not_model_error(tmp_path):
+    run_quality(FakeClient(), ["m"], [mk(1, spec={})], PRESET, tmp_path)
+    r = read(tmp_path)[1]
+    assert r["verdict"] == "task_error"
+    s = summary.summarize(read(tmp_path))["models"]["m"]["total"]
+    assert s["task_error"] == 1 and s["accuracy"] is None
+
+
+def test_error_continues_and_resume(tmp_path):
+    items = [mk(1), mk(2), mk(3)]
+    c = FakeClient(fail_on=["Frage 2"])
+    run_quality(c, ["m"], items, PRESET, tmp_path)
+    recs = read(tmp_path)
+    assert [r["verdict"] for r in recs[1:]] == ["correct", "error", "correct"]
+    assert "kaputt" in recs[2]["detail"]
+    done = load_done(tmp_path / "results.jsonl")
+    assert done == {("m", "extraction/t/1"), ("m", "extraction/t/3")}
+    c2 = FakeClient()
+    run_quality(c2, ["m"], items, PRESET, tmp_path, done=done)
+    assert [x["messages"][-1]["content"] for x in c2.calls[1:]] == ["Frage 2"]
+    s = summary.summarize(read(tmp_path))["models"]["m"]["total"]
+    assert s["n"] == 3 and s["correct"] == 3 and s["error"] == 0  # letzter Datensatz gewinnt
+
+
+def test_all_done_skips_model(tmp_path):
+    c = FakeClient()
+    run_quality(c, ["m"], [mk(1)], PRESET, tmp_path, done={("m", "extraction/t/1")})
+    assert c.calls == [] and c.unloads == []
+
+
+def test_truncated(tmp_path):
+    class T(FakeClient):
+        def chat(self, *a, **kw):
+            return dataclasses.replace(super().chat(*a, **kw), done_reason="length")
+
+    run_quality(T(), ["m"], [mk(1)], PRESET, tmp_path)
+    assert read(tmp_path)[1]["truncated"] is True
+
+
+def test_wilson_known_values():
+    lo, hi = summary.wilson(8, 10)
+    assert round(lo, 3) == 0.490 and round(hi, 3) == 0.943
+    assert summary.wilson(0, 0) is None
+    lo, hi = summary.wilson(10, 10)
+    assert round(hi, 6) == 1.0 and round(lo, 3) == 0.722
+
+
+def test_summary_groups_and_explorative(tmp_path):
+    rec = lambda m, a, i, v, p, tr=False: {  # noqa: E731
+        "model": m,
+        "phase": "item",
+        "item_id": f"{a}/{i}",
+        "area": a,
+        "verdict": v,
+        "points": p,
+        "truncated": tr,
+        "decode_tps": 10.0 + i,
+    }
+    recs = [rec("m", "a", i, "correct", 1.0) for i in range(8)]
+    recs += [rec("m", "a", 8, "wrong", 0.0, True), rec("m", "a", 9, "format_error", 0.0)]
+    recs += [{"model": "m", "phase": "warmup"}]
+    out = summary.summarize(recs)
+    a = out["models"]["m"]["areas"]["a"]
+    assert a["n"] == 10 and a["correct"] == 8 and a["accuracy"] == 0.8
+    assert round(a["ci_low"], 3) == 0.490 and round(a["ci_high"], 3) == 0.943
+    assert a["truncated_share"] == 0.1 and a["explorative"] is True
+    assert a["mean_points"] == 0.8
+    assert a["median_decode_tps"] == 14.5
+    big = summary.summarize([rec("m", "a", i, "correct", 1.0) for i in range(50)])
+    assert big["models"]["m"]["areas"]["a"]["explorative"] is False
+    assert summary.render_table(out).row_count == 2

@@ -72,6 +72,8 @@ class Suite(_Strict):
     areas: list[str]
     repeats: int = Field(ge=1)
     warmup: int = Field(ge=0)
+    items_per_area: int | None = Field(default=None, ge=1)
+    seed: int = 20261206
 
 
 class SuitesFile(_Strict):

@@ -2,7 +2,15 @@ suites:
   quick:
     version: "0.1"
     preset: greedy
-    areas: []
+    areas: [extraction, classification, instruction, math_logic, structured, german]
+    items_per_area: 10
+    repeats: 1
+    warmup: 1
+  standard:
+    version: "0.1"
+    preset: greedy
+    areas: [extraction, classification, instruction, math_logic, structured, german]
+    items_per_area: 50
     repeats: 1
     warmup: 1
   perf:
