@@ -1,0 +1,16 @@
+models:
+  - name: "llama3.2:3b"
+    digest: null
+    quant: null
+    size_bytes: null
+    notes: null
+  - name: "qwen2.5-coder:3b"
+    digest: null
+    quant: null
+    size_bytes: null
+    notes: null
+  - name: "gemma3:4b"
+    digest: null
+    quant: null
+    size_bytes: null
+    notes: null

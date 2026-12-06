@@ -1,0 +1,13 @@
+suites:
+  quick:
+    version: "0.1"
+    preset: greedy
+    areas: []
+    repeats: 1
+    warmup: 1
+  perf:
+    version: "0.1"
+    preset: greedy
+    areas: []
+    repeats: 5
+    warmup: 1

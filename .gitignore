@@ -1,0 +1,37 @@
+# Tool-Caches, venv, Python-Installationen (alles projektlokal, RULES R1)
+/.cache/
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# Modellgewichte und Ollama-Binary (reproduzierbar per Download + Prüfsumme)
+/models/
+/vendor/
+# Laufdaten: Inspect-Logs und Rohantworten (Ledger wird versioniert)
+/runs/*
+!/runs/ledger.jsonl
+# Generierte Berichte
+/reports/*
+!/reports/.gitkeep
+# Geheimnisse
+.env
+.env.*
+/bin/
+# Testabdeckung
+.coverage
+# Lokale Editor-/Shell-/Claude-Einstellungen (in der Sandbox nur Platzhalter, nie versionieren)
+/.bashrc
+/.bash_profile
+/.profile
+/.zshrc
+/.zprofile
+/.gitconfig
+/.gitmodules
+/.ripgreprc
+/.idea
+/.vscode
+/.mcp.json
+/.claude/*
+!/.claude/agents/
