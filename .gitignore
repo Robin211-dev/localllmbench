@@ -33,5 +33,9 @@ __pycache__/
 /.idea
 /.vscode
 /.mcp.json
-/.claude/*
-!/.claude/agents/
+/.claude/
+# Claude-spezifische Dateien und Projekt-Wiki: nur lokal (Nutzerentscheidung 2026-12-06)
+/CLAUDE.md
+/RULES.md
+/claude-guards/
+/wiki/
