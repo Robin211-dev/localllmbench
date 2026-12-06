@@ -210,3 +210,13 @@ def test_bench_manifest_early_and_on_abort(env, monkeypatch):
     run_dir = next(p for p in (env / "out").iterdir() if p.is_dir())
     final = json.loads((run_dir / "manifest.json").read_text())
     assert final["status"] == "aborted" and len(final["models"]) == 1
+
+
+def test_perf_show_bare_run_id(tmp_path, monkeypatch):
+    runs = tmp_path / "runs"
+    (runs / "20260101-000000-abcd").mkdir(parents=True)
+    (runs / "20260101-000000-abcd" / "summary.json").write_text('{"cells": []}')
+    monkeypatch.setattr(paths, "RUNS_DIR", runs)
+    monkeypatch.chdir(tmp_path)
+    assert cli._resolve_run(cli.Path("20260101-000000-abcd")) == runs / "20260101-000000-abcd"
+    assert cli._resolve_run(cli.Path("gibtsnicht")) == cli.Path("gibtsnicht")

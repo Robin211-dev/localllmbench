@@ -12,6 +12,7 @@ from typing import Any
 
 from llmbench.agentic.envs import make_env
 from llmbench.agentic.loop import run_episode
+from llmbench.agentic.textcalls import has_text_tool_call, tool_names
 from llmbench.config import Preset
 from llmbench.ollama.client import ChatResult, OllamaClient, OllamaError
 from llmbench.perf.runner import preset_options
@@ -20,6 +21,14 @@ from llmbench.scorers.end_state import score_state
 from llmbench.tasks.base import Item
 
 VERLAUF_MAX = 20_000
+TEXT_CALL_DETAIL = "Tool-Aufruf als Text statt nativ (Formatfehler)"
+
+
+def _error_verdict(exc: OllamaError) -> str:
+    """Modell ohne Tool-Unterstützung: eigener Status, kein Fehler des Laufs."""
+    return "unsupported" if "does not support tools" in str(exc) else "error"
+
+
 WARMUP_PROMPT = "Nenne kurz drei deutsche Städte."
 RESULTS_FILE = "results.jsonl"
 
@@ -137,7 +146,7 @@ def _run_item(
             "content": "",
             "thinking": "",
             "tool_calls": [],
-            "verdict": "error",
+            "verdict": _error_verdict(exc),
             "points": 0.0,
             "detail": str(exc),
             "extracted": "",
@@ -163,6 +172,8 @@ def _run_item(
             detail=s.detail,
             extracted="" if s.extracted is None else str(s.extracted),
         )
+        if it.tools and not r.tool_calls and has_text_tool_call(r.content, tool_names(it.tools)):
+            rec.update(verdict="format_error", points=0.0, detail=TEXT_CALL_DETAIL)
     return rec
 
 
@@ -202,7 +213,7 @@ def _run_agent_item(
             "content": "",
             "thinking": "",
             "tool_calls": [],
-            "verdict": "error",
+            "verdict": _error_verdict(exc),
             "points": 0.0,
             "detail": str(exc),
             "extracted": "",
@@ -212,6 +223,13 @@ def _run_agent_item(
         }
     verlauf = json.dumps(ep.messages, ensure_ascii=False)[:VERLAUF_MAX]
     s = score_state(env.state, expected)
+    verdict, points, detail = s.verdict.value, s.points, s.detail
+    if (
+        verdict != "correct"
+        and not ep.tool_calls_made
+        and has_text_tool_call(ep.final_content, tool_names(env.tools()))
+    ):
+        verdict, points, detail = "format_error", 0.0, TEXT_CALL_DETAIL
     return {
         **base,
         "content": ep.final_content,
@@ -222,8 +240,8 @@ def _run_agent_item(
         "tool_calls_made": ep.tool_calls_made,
         "stopped_reason": ep.stopped_reason,
         "verlauf": verlauf,
-        "verdict": s.verdict.value,
-        "points": s.points,
-        "detail": s.detail,
+        "verdict": verdict,
+        "points": points,
+        "detail": detail,
         "extracted": "",
     }

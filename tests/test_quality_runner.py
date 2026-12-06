@@ -276,3 +276,66 @@ def test_tools_without_agent_single_turn(tmp_path):
     run_quality(c, ["m"], [it], PRESET, tmp_path)
     r = read(tmp_path)[1]
     assert "steps" not in r and len(c.calls) == 1
+
+
+TC_TOOLS = [{"type": "function", "function": {"name": "get_weather", "parameters": {}}}]
+
+
+def _tc_item():
+    return Item(
+        id="tool_calling/t/1",
+        area="tool_calling",
+        subtype="t",
+        prompt="Wetter in Köln?",
+        scorer="tool_ast",
+        spec={"expected": [{"name": "get_weather", "args": {"city": "Köln"}}]},
+        reference="",
+        reference_tool_calls=[{"function": {"name": "get_weather", "arguments": {"city": "Köln"}}}],
+        tools=TC_TOOLS,
+    )
+
+
+def test_text_tool_call_is_format_error(tmp_path):
+    reply = '```json\n{"name": "get_weather", "arguments": {"city": "Köln"}}\n```'
+    c = FakeClient(reply=lambda text: reply)
+    run_quality(c, ["m"], [_tc_item()], PRESET, tmp_path)
+    r = read(tmp_path)[1]
+    assert r["verdict"] == "format_error" and r["points"] == 0.0
+    assert "als Text" in r["detail"]
+
+
+def test_plain_text_without_call_stays_wrong(tmp_path):
+    c = FakeClient(reply=lambda text: "In Köln scheint die Sonne.")
+    run_quality(c, ["m"], [_tc_item()], PRESET, tmp_path)
+    assert read(tmp_path)[1]["verdict"] == "wrong"
+
+
+def test_agent_text_tool_call_is_format_error(tmp_path):
+    class TextAgent(AgentClient):
+        def chat(self, model, messages, **kw):
+            r = super().chat(model, messages, **kw)
+            if messages[-1]["content"].startswith("Lösche"):
+                return dataclasses.replace(
+                    r, content='{"name": "loeschen", "arguments": {"pfad": "/a.txt"}}'
+                )
+            return r
+
+    run_quality(TextAgent([]), ["m"], [_agent_item()], PRESET, tmp_path)
+    r = read(tmp_path)[1]
+    assert r["verdict"] == "format_error" and r["tool_calls_made"] == []
+
+
+def test_unsupported_tools_own_verdict(tmp_path):
+    class NoTools(FakeClient):
+        def chat(self, model, messages, *, tools=None, **kw):
+            if tools:
+                raise OllamaError('POST /api/chat: HTTP 400: {"error":"m does not support tools"}')
+            return super().chat(model, messages, tools=tools, **kw)
+
+    run_quality(NoTools(), ["m"], [_tc_item(), mk(2)], PRESET, tmp_path)
+    rows = {r["item_id"]: r for r in read(tmp_path) if r.get("phase") == "item"}
+    assert rows["tool_calling/t/1"]["verdict"] == "unsupported"
+    assert rows["extraction/t/2"]["verdict"] == "correct"
+    s = summary.summarize(read(tmp_path))["models"]["m"]
+    assert s["total"]["unsupported"] == 1 and s["total"]["accuracy"] == 1.0
+    assert summary.render_table({"models": {"m": s}}).row_count == 3

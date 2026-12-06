@@ -263,6 +263,7 @@ def _arbeitsvertrag(rng: random.Random, item_id: str) -> Item:
         "urlaubstage": _field("number", urlaub),
     }
     hints = (
+        "name ist der vollständige Name der eingestellten Person. "
         "Das Gehalt als Zahl mit Punkt als Dezimaltrennzeichen (ohne Währungszeichen), "
         "den Beginn im Format TT.MM.JJJJ."
     )

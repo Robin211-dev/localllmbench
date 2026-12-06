@@ -15,7 +15,7 @@ from llmbench.runner.quality import load_results
 
 Z95 = 1.959964
 MIN_ITEMS = 50
-VERDICTS = ("correct", "wrong", "format_error", "task_error", "error")
+VERDICTS = ("correct", "wrong", "format_error", "task_error", "error", "unsupported")
 
 
 def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float] | None:
@@ -95,6 +95,7 @@ def render_table(summary: dict[str, Any]) -> Table:
         "Formatfehler",
         "Aufgabenfehler",
         "Fehler",
+        "nicht unterstützt",
         "Genauigkeit",
         "95-%-Intervall",
         "Ø Punkte",
@@ -116,6 +117,7 @@ def render_table(summary: dict[str, Any]) -> Table:
                 str(s["format_error"]),
                 str(s["task_error"]),
                 str(s["error"]),
+                str(s.get("unsupported", 0)),
                 _pct(s["accuracy"]),
                 ci,
                 _num(s["mean_points"]),

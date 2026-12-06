@@ -123,9 +123,19 @@ def models_sync() -> None:
     )
 
 
+def _resolve_run(run_dir: Path) -> Path:
+    """Nackte Lauf-ID (z. B. 20261206-175255-a7fd) unter runs/ auflösen."""
+    if not run_dir.exists() and len(run_dir.parts) == 1:
+        cand = paths.RUNS_DIR / run_dir
+        if cand.is_dir():
+            return cand
+    return run_dir
+
+
 @perf_app.command("show")
 def perf_show(run_dir: Annotated[Path, typer.Argument(help="Lauf-Verzeichnis")]) -> None:
     """Zusammenfassung eines Perf-Laufs anzeigen."""
+    run_dir = _resolve_run(run_dir)
     summary_file = run_dir / "summary.json"
     if summary_file.is_file():
         summary = json.loads(summary_file.read_text(encoding="utf-8"))
@@ -494,6 +504,7 @@ def bench_quality(
 @quality_app.command("show")
 def quality_show(run_dir: Annotated[Path, typer.Argument(help="Lauf-Verzeichnis")]) -> None:
     """Zusammenfassung eines Qualitätslaufs anzeigen."""
+    run_dir = _resolve_run(run_dir)
     if not (run_dir / "results.jsonl").is_file():
         console.print(f"[red]Keine results.jsonl in {run_dir}[/]")
         raise typer.Exit(1)
