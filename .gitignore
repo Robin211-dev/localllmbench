@@ -39,3 +39,10 @@ __pycache__/
 /RULES.md
 /claude-guards/
 /wiki/
+# Nur das fertige Softwareprodukt wird versioniert (Nutzerentscheidung 2026-12-06):
+# Planung, Umgebungsnotizen, Altprojekt-Daten, Entwickler-Proben und Rechnerdaten bleiben lokal.
+/PLAN.md
+/docs/
+/legacy/
+/scripts/sandbox-probe.sh
+/config/hardware.yaml

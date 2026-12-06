@@ -21,8 +21,13 @@ def test_run_id():
     assert re.fullmatch(r"\d{8}-\d{6}-[0-9a-f]{4}", manifest.new_run_id())
 
 
-def test_build_manifest_fields(monkeypatch):
+def test_build_manifest_fields(monkeypatch, tmp_path):
     monkeypatch.setattr(manifest, "git_info", lambda: {"commit": "abc", "dirty": True})
+    # Rechnerdaten sind nicht versioniert: Test nutzt eine eigene hardware.yaml.
+    hw = tmp_path / "hardware.yaml"
+    hw.write_text('source: "test"\ngpu: "Testkarte RX 9070"\n', encoding="utf-8")
+    real_load = manifest.load_hardware
+    monkeypatch.setattr(manifest, "load_hardware", lambda path=None: real_load(hw))
     m = manifest.build_manifest(
         run_id="r",
         kind="perf",
@@ -56,7 +61,7 @@ def test_build_manifest_fields(monkeypatch):
         assert k in m
     assert m["attempt"] == 4 and m["git"]["dirty"] is True
     assert set(m["platform"]) == {"platform", "machine", "cpu_count"}
-    assert m["hardware"]["source"] == "docs/environment.md"
+    assert m["hardware"]["source"] == "test"
     assert "RX 9070" in m["hardware"]["gpu"]
 
 

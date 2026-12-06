@@ -1,0 +1,10 @@
+# Vorlage: nach config/hardware.yaml kopieren und für den eigenen Rechner ausfüllen.
+# Wird unverändert ins Manifest jedes Laufs übernommen (keine automatische Systemabfrage).
+# config/hardware.yaml ist rechnerspezifisch und wird nicht versioniert.
+source: "eigene Angaben"
+os: "<Betriebssystem, Kernel>"
+cpu: "<CPU-Modell, Kerne/Threads>"
+ram: "<Arbeitsspeicher>"
+gpu: "<GPU-Modell>"
+vram: "<VRAM>"
+vulkan: "<Vulkan-Treiber/-Version oder ROCm>"
