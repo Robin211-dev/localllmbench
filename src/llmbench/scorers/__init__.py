@@ -11,9 +11,12 @@ from . import (  # noqa: F401  (Import registriert die Scorer)
     json_list,
     key_facts,
     label,
+    mutation_tests,
     number,
     regex,
+    sql_result,
     tool_ast,
+    unit_tests,
 )
 from .base import SCORERS, ModelOutput, Score, Verdict, score
 from .end_state import score_state

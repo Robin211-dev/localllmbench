@@ -23,6 +23,9 @@ def test_registry_names():
         "canary_absent",
         "tool_ast",
         "end_state",
+        "unit_tests",
+        "sql_result",
+        "mutation_tests",
     }
 
 

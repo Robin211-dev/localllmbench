@@ -19,3 +19,10 @@ suites:
     areas: []
     repeats: 5
     warmup: 1
+  code:
+    version: "0.1"
+    preset: greedy
+    areas: [code]
+    items_per_area: 200
+    repeats: 1
+    warmup: 1
