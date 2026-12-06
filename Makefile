@@ -9,7 +9,7 @@ export UV_PROJECT_ENVIRONMENT := $(PWD)/.venv
 
 UV := ./bin/uv
 
-.PHONY: setup test lint fmt typecheck check doctor serve bench-perf bench-smoke bench-quality tasks-validate
+.PHONY: setup test lint fmt typecheck check doctor serve bench-perf bench-smoke bench-quality bench-expert tasks-validate
 
 setup:
 	$(UV) sync
@@ -44,6 +44,9 @@ bench-smoke:
 
 bench-quality:
 	.venv/bin/llmbench bench quality --suite $(or $(SUITE),quick) $(if $(MODELS),--models $(MODELS),)
+
+bench-expert:
+	.venv/bin/llmbench expert bench $(MODEL)
 
 tasks-validate:
 	$(UV) run llmbench tasks validate --suite standard

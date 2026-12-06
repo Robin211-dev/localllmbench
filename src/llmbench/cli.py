@@ -735,18 +735,17 @@ expert_app = typer.Typer(help="llama.cpp-Expertenmodus (optional)", no_args_is_h
 app.add_typer(expert_app, name="expert")
 
 _EXPERT_BLOCKER = (
-    "Blocker (ADR-018 Abschnitt 3): (a) Das llama.cpp-Binary müsste von GitHub geladen "
-    "werden; der Download ist durch die Regeln nicht gedeckt. Bitte selbst nach "
-    "vendor/llama.cpp/ legen. (b) KL-Divergenz braucht Referenz-Logits eines höher "
-    "präzisen Modells (F16 eines 3B-Modells etwa 6-7 GB) und sprengt das 10-GB-Budget."
+    "Hinweise (ADR-018 Abschnitt 3): llama.cpp wird nicht automatisch geladen; das Binary "
+    "liegt unter vendor/llama.cpp/ (Download per REGELÄNDERUNG 2026-12-06, Build b13023). "
+    "KL-Divergenz ist nicht verfügbar: sie braucht Referenz-Logits eines F16-Modells "
+    "(3B etwa 6-7 GB), das Modellbudget bleibt laut Nutzerentscheidung bei 10 GB."
 )
 
 
 def _expert_run(
     kind: str, binary_name: str, model: str, build: Any, parse: Any, options: dict[str, Any]
 ) -> None:
-    """Gemeinsamer Ablauf. Echte Läufe brauchen Nutzerfreigabe; ein Makefile-Ziel müsste
-    bench-expert heißen (bewusst nicht angelegt)."""
+    """Gemeinsamer Ablauf. Echte Läufe nur über `make bench-expert` nach Nutzerfreigabe."""
     from llmbench.expert import llamacpp
 
     binary = llamacpp.find_binary(binary_name)
