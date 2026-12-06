@@ -46,3 +46,20 @@ def blobs_size(models_dir: Path) -> int:
     if not blobs.is_dir():
         return 0
     return sum(p.stat().st_size for p in blobs.rglob("*") if p.is_file())
+
+
+def manifest_path(models_dir: Path, name: str) -> Path:
+    model, _, tag = name.partition(":")
+    return models_dir / REGISTRY_SUBDIR / model / (tag or "latest")
+
+
+def read_quant(models_dir: Path, name: str) -> str | None:
+    """Quantisierung (JSON-Feld file_type) aus dem Config-Blob des Manifests."""
+    try:
+        data = json.loads(manifest_path(models_dir, name).read_bytes())
+        digest = str(data["config"]["digest"])
+        blob = models_dir / "blobs" / digest.replace(":", "-")
+        file_type = json.loads(blob.read_bytes()).get("file_type")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return str(file_type) if file_type else None

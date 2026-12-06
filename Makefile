@@ -9,7 +9,7 @@ export UV_PROJECT_ENVIRONMENT := $(PWD)/.venv
 
 UV := ./bin/uv
 
-.PHONY: setup test lint fmt typecheck check doctor serve
+.PHONY: setup test lint fmt typecheck check doctor serve bench-perf bench-smoke
 
 setup:
 	$(UV) sync
@@ -35,3 +35,9 @@ doctor:
 
 serve:
 	scripts/ollama-serve.sh
+
+bench-perf:
+	.venv/bin/llmbench bench perf $(if $(MODELS),--models $(MODELS),)
+
+bench-smoke:
+	.venv/bin/llmbench bench perf --grid smoke --repeats 2 --warmup 1 $(if $(MODELS),--models $(MODELS),)

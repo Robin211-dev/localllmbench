@@ -56,6 +56,9 @@ class Preset(_Strict):
     seed: int
     top_k: int | None = None
     top_p: float | None = None
+    min_p: float | None = None
+    repeat_penalty: float | None = None
+    repeat_last_n: int | None = None
     think: bool | None = None
 
 
