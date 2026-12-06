@@ -197,3 +197,20 @@ def test_perf_warning_and_marks():
 def test_empty_inputs():
     h = render_report([], [], {})
     assert "Kein Bewertungsmodell" in h
+
+
+def test_human_section():
+    meta = {"generated": "x", "version": "1", "commit": "c"}
+    assert "Menschliche Bewertung" not in render_report([], [], meta)
+    assert "Menschliche Bewertung" not in render_report([], [], meta, human={"n_votes": 0})
+    h = {
+        "n_votes": 3,
+        "n_skipped": 1,
+        "notes": ["Weniger als 50 Stimmen (3): explorativ"],
+        "per_model": [{"model": EVIL, "wins": 2, "losses": 1, "ties": 0, "n": 3}],
+        "ranking": [{"model": EVIL, "strength": 0.1, "lo": -0.5, "hi": 0.7, "group": 1}],
+    }
+    out = render_report([], [], meta, human=h)
+    assert "Menschliche Bewertung (getrennt von maschinellen Scores)" in out
+    assert EVIL not in out and "&lt;script&gt;" in out
+    assert "explorativ" in out

@@ -1,16 +1,21 @@
 models:
-  - name: "llama3.2:3b"
-    digest: null
-    quant: null
-    size_bytes: null
-    notes: null
-  - name: "qwen2.5-coder:3b"
-    digest: null
-    quant: null
-    size_bytes: null
-    notes: null
-  - name: "gemma3:4b"
-    digest: null
-    quant: null
-    size_bytes: null
-    notes: null
+- name: llama3.2:3b
+  digest: sha256:a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72
+  quant: Q4_K_M
+  size_bytes: 2019393189
+  notes: null
+- name: qwen2.5-coder:3b
+  digest: sha256:f72c60cabf6237b07f6e632b2c48d533cef25eda2efbd34bed21c5e9c01e6225
+  quant: Q4_K_M
+  size_bytes: 1929912626
+  notes: null
+- name: gemma3:4b
+  digest: sha256:68ceab7e468a31c988b44d5a4984a0e21f58c4f7158c6ce29c1804babac38df7
+  quant: Q4_K_M
+  size_bytes: 3350272403
+  notes: null
+- name: qwen2.5:3b
+  digest: sha256:357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b
+  quant: Q4_K_M
+  size_bytes: 1929912432
+  notes: Tool-fähig; ergänzt 2026-12-06 für Agentik/Tool-Calling (gemma3:4b ohne Tools)

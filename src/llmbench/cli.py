@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Annotated, Any
@@ -90,6 +91,34 @@ def run() -> None:
     """Benchmark ausführen (Stub)."""
     console.print("noch nicht implementiert (M1/M5)")
     raise typer.Exit(2)
+
+
+@app.command()
+def rate(
+    runs: Annotated[list[Path], typer.Argument(help="Lauf-IDs oder -Pfade (Qualitätsläufe)")],
+    port: Annotated[int, typer.Option("--port", help="Port auf 127.0.0.1")] = 11600,
+    areas: Annotated[
+        list[str] | None, typer.Option("--areas", help="Nur diese Bereiche (wiederholbar)")
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Seed für Auswahl und Position")] = 20261206,
+) -> None:
+    """Blinde menschliche Paarvergleiche im Browser (nur 127.0.0.1) bis Strg+C."""
+    from llmbench.rating.pairs import build_candidates
+    from llmbench.rating.server import serve
+    from llmbench.rating.store import RatingStore
+
+    dirs = [_resolve_run(r) for r in runs]
+    for d in dirs:
+        if not (d / "results.jsonl").is_file():
+            console.print(f"[red]Keine results.jsonl in {escape(str(d))}[/]")
+            raise typer.Exit(1)
+    store = RatingStore(paths.ROOT / "ratings" / "ratings.jsonl")
+    cands = build_candidates(dirs, areas=areas, seed=seed, rated=store.rated_keys())
+    if not cands:
+        console.print("Keine offenen Paare (mindestens zwei Modelle je Item nötig).")
+        raise typer.Exit(1)
+    console.print(f"{len(cands)} Paare offen. Öffne http://127.0.0.1:{port}/ (Strg+C beendet).")
+    serve(cands, store, "127.0.0.1", port)
 
 
 @models_app.command("sync")
@@ -587,6 +616,12 @@ def report(
     no_rescore: Annotated[
         bool, typer.Option("--no-rescore", help="Keine Neubewertung, gespeicherte Urteile")
     ] = False,
+    ratings: Annotated[
+        Path | None,
+        typer.Option(
+            "--ratings", help="Stimmen (Standard: ratings/ratings.jsonl, falls vorhanden)"
+        ),
+    ] = None,
 ) -> None:
     """HTML-Bericht aus Qualitäts- und Perf-Läufen erzeugen (schreibt nie nach runs/)."""
     from datetime import datetime
@@ -664,7 +699,26 @@ def report(
         "commit": _git_commit(),
         "rescore": rescore_meta,
     }
-    html_text = render_report(quality, perf, meta)
+    ratings_path = ratings if ratings is not None else paths.ROOT / "ratings" / "ratings.jsonl"
+    human: dict[str, Any] | None = None
+    if ratings_path.is_file():
+        from llmbench.rating.analysis import analyze_ratings
+        from llmbench.rating.store import RatingStore
+
+        loaded = RatingStore(ratings_path).load()
+        if loaded.broken:
+            console.print(f"[yellow]{loaded.broken} kaputte Stimmzeile(n) ignoriert.[/]")
+        res_h = analyze_ratings(loaded.records)
+        if res_h["n_votes"] > 0:
+            human = res_h
+    elif ratings is not None:
+        console.print(f"[red]Keine Stimmen-Datei: {escape(str(ratings))}[/]")
+        raise typer.Exit(1)
+    html_text = (
+        render_report(quality, perf, meta, human=human)
+        if human is not None
+        else render_report(quality, perf, meta)
+    )
     default = paths.ROOT / "reports" / f"bericht-{now:%Y%m%d-%H%M%S}.html"
     target = out if out is not None else default
     if target.resolve().is_relative_to(paths.RUNS_DIR.resolve()):
@@ -675,3 +729,147 @@ def report(
     console.print(f"Bericht: {escape(str(target))}", highlight=False)
     for g in groups:
         console.print(f"  Gruppe {escape(g)}", highlight=False)
+
+
+expert_app = typer.Typer(help="llama.cpp-Expertenmodus (optional)", no_args_is_help=True)
+app.add_typer(expert_app, name="expert")
+
+_EXPERT_BLOCKER = (
+    "Blocker (ADR-018 Abschnitt 3): (a) Das llama.cpp-Binary müsste von GitHub geladen "
+    "werden; der Download ist durch die Regeln nicht gedeckt. Bitte selbst nach "
+    "vendor/llama.cpp/ legen. (b) KL-Divergenz braucht Referenz-Logits eines höher "
+    "präzisen Modells (F16 eines 3B-Modells etwa 6-7 GB) und sprengt das 10-GB-Budget."
+)
+
+
+def _expert_run(
+    kind: str, binary_name: str, model: str, build: Any, parse: Any, options: dict[str, Any]
+) -> None:
+    """Gemeinsamer Ablauf. Echte Läufe brauchen Nutzerfreigabe; ein Makefile-Ziel müsste
+    bench-expert heißen (bewusst nicht angelegt)."""
+    from llmbench.expert import llamacpp
+
+    binary = llamacpp.find_binary(binary_name)
+    if binary is None:
+        console.print(f"[red]{binary_name} nicht gefunden unter vendor/llama.cpp/.[/]")
+        console.print(_EXPERT_BLOCKER)
+        raise typer.Exit(2)
+    try:
+        gguf = llamacpp.gguf_path(model)
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]{escape(str(exc))}[/]")
+        raise typer.Exit(1) from exc
+    run_id = manifest.new_run_id()
+    run_dir = paths.RUNS_DIR / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    started = manifest.utc_now()
+    mf = manifest.build_manifest(
+        run_id=run_id,
+        kind=kind,
+        ledger_count=ledger.count(),
+        started_utc=started,
+        models=[{"name": model, "gguf": str(gguf)}],
+        options=options | {"binary": str(binary)},
+    )
+    manifest.write_json_atomic(run_dir / "manifest.json", mf)
+    status, error, result = "done", None, None
+    try:
+        proc = llamacpp.run_binary(build(binary, gguf), timeout=3600)
+        if proc.returncode != 0:
+            status, error = "failed", f"Exit {proc.returncode}: {proc.stderr[-500:]}"
+        else:
+            out = proc.stdout + "\n" + proc.stderr if kind == "expert-kld" else proc.stdout
+            result = parse(out)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        status, error = "failed", str(exc)
+    manifest.write_json_atomic(run_dir / "result.json", {"result": result, "error": error})
+    mf["status"] = status
+    manifest.write_json_atomic(run_dir / "manifest.json", mf)
+    ledger.append(
+        {
+            "run_id": run_id,
+            "attempt": mf["attempt"],
+            "kind": kind,
+            "suite": None,
+            "models": [model],
+            "status": status,
+            "error": error,
+            "started_utc": started,
+            "finished_utc": manifest.utc_now(),
+            "git_commit": (mf.get("git") or {}).get("commit"),
+            "dir": str(run_dir),
+        }
+    )
+    console.print(f"Lauf {run_id}: {status}", highlight=False)
+    if result is not None:
+        console.print(json.dumps(result, ensure_ascii=False, indent=2), highlight=False)
+    if status != "done":
+        console.print(f"[red]{escape(str(error))}[/]")
+        raise typer.Exit(1)
+
+
+@expert_app.command("status")
+def expert_status() -> None:
+    """Binary, GGUF-Pfade, Budget und Blocker anzeigen."""
+    from llmbench.expert import llamacpp
+
+    for name in ("llama-bench", "llama-perplexity"):
+        b = llamacpp.find_binary(name)
+        console.print(f"{name}: {escape(str(b)) if b else 'fehlt (vendor/llama.cpp/)'}")
+    for m in manifests.list_models(paths.MODELS_DIR):
+        try:
+            g = str(llamacpp.gguf_path(m.name))
+        except (FileNotFoundError, ValueError) as exc:
+            g = f"nicht ermittelbar ({exc})"
+        console.print(f"{m.name}: {escape(g)}", highlight=False)
+    used = manifests.blobs_size(paths.MODELS_DIR)
+    limit = settings.MODEL_BUDGET_BYTES
+    console.print(
+        f"Budget: belegt {used / 1e9:.2f} GB, frei {(limit - used) / 1e9:.2f} GB "
+        f"von {limit / 1e9:.0f} GB"
+    )
+    console.print(_EXPERT_BLOCKER)
+
+
+@expert_app.command("bench")
+def expert_bench(
+    model: Annotated[str, typer.Argument(help="Modellname:Tag")],
+    n_prompt: Annotated[int, typer.Option("--n-prompt")] = 512,
+    n_gen: Annotated[int, typer.Option("--n-gen")] = 128,
+    repetitions: Annotated[int, typer.Option("--repetitions")] = 5,
+) -> None:
+    """llama-bench auf dem GGUF-Blob (Makefile-Ziel müsste bench-expert heißen)."""
+    from llmbench.expert import llamacpp
+
+    _expert_run(
+        "expert-bench",
+        "llama-bench",
+        model,
+        lambda b, g: llamacpp.build_bench_argv(
+            b, g, n_prompt=n_prompt, n_gen=n_gen, repetitions=repetitions
+        ),
+        llamacpp.parse_bench_json,
+        {"n_prompt": n_prompt, "n_gen": n_gen, "repetitions": repetitions, "ngl": 99},
+    )
+
+
+@expert_app.command("kld")
+def expert_kld(
+    model: Annotated[str, typer.Argument(help="Modellname:Tag")],
+    base_logits: Annotated[Path, typer.Option("--base-logits", help="Referenz-Logits")],
+    text: Annotated[Path, typer.Option("--text", help="Textdatei")],
+    ctx: Annotated[int, typer.Option("--ctx")] = 512,
+) -> None:
+    """llama-perplexity --kl-divergence (Makefile-Ziel müsste bench-expert heißen)."""
+    from llmbench.expert import llamacpp
+
+    _expert_run(
+        "expert-kld",
+        "llama-perplexity",
+        model,
+        lambda b, g: llamacpp.build_kld_argv(
+            b, g, base_logits=base_logits, text_file=text, ctx=ctx
+        ),
+        llamacpp.parse_kld_output,
+        {"base_logits": str(base_logits), "text": str(text), "ctx": ctx},
+    )

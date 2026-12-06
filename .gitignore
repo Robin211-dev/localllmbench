@@ -46,3 +46,6 @@ __pycache__/
 /legacy/
 /scripts/sandbox-probe.sh
 /config/hardware.yaml
+
+# Menschliche Stimmen (lokal)
+/ratings/

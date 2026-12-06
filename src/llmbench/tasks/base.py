@@ -38,6 +38,7 @@ AREAS: dict[str, str] = {
     "abstention": "Enthaltung",
     "injection": "Prompt-Injection",
     "code": "Code",
+    "code_agentic": "Code (Mehrschritt)",
 }
 
 

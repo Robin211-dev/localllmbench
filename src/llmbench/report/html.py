@@ -371,7 +371,36 @@ METHODS = (
 )
 
 
-def render_report(quality: list[QualityInput], perf: list[PerfInput], meta: dict[str, Any]) -> str:
+def _human(h: dict[str, Any]) -> str:
+    notes = "".join(f'<p class="mut">{e(n)}</p>' for n in h.get("notes") or [])
+    stats = [
+        [e(r["model"]), e(r["wins"]), e(r["losses"]), e(r["ties"]), e(r["n"])]
+        for r in h.get("per_model") or []
+    ]
+    rank = [
+        [
+            e(r["group"]),
+            e(r["model"]),
+            num(r.get("strength"), 2),
+            f"[{num(r.get('lo'), 2)}; {num(r.get('hi'), 2)}]",
+        ]
+        for r in h.get("ranking") or []
+    ]
+    return (
+        f"<p>Stimmen: {e(h.get('n_votes', 0))} (übersprungen: {e(h.get('n_skipped', 0))}). "
+        "Blinde Paarvergleiche; Gleichstand zählt als halber Sieg je Seite.</p>"
+        + notes
+        + _table(["Modell", "Siege", "Niederlagen", "Gleich", "Stimmen"], stats, {1, 2, 3, 4})
+        + _table(["Gruppe", "Modell", "Stärke (Bradley-Terry)", "95-%-Intervall"], rank, {2, 3})
+    )
+
+
+def render_report(
+    quality: list[QualityInput],
+    perf: list[PerfInput],
+    meta: dict[str, Any],
+    human: dict[str, Any] | None = None,
+) -> str:
     rs = meta.get("rescore") or {}
     if rs.get("done"):
         trans = rs.get("transitions") or {}
@@ -424,6 +453,11 @@ def render_report(quality: list[QualityInput], perf: list[PerfInput], meta: dict
         parts += [_perf(p) for p in perf]
     else:
         parts.append('<p class="mut">Kein Perf-Lauf.</p>')
+    if human and human.get("n_votes", 0) > 0:
+        parts += [
+            "<h2>Menschliche Bewertung (getrennt von maschinellen Scores)</h2>",
+            _human(human),
+        ]
     parts += [
         "<h2>Methodik</h2>",
         f"<p>{e(METHODS)}</p>",

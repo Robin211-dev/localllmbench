@@ -9,10 +9,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from llmbench.agentic.codelab import score_episode
 from llmbench.agentic.envs import make_env
 from llmbench.runner.quality import apply_text_call_rule
 from llmbench.scorers.base import ModelOutput
-from llmbench.scorers.end_state import score_state
 from llmbench.tasks.base import Item
 
 ITEMS_FILE = "items.jsonl"
@@ -42,7 +42,7 @@ def _agent_verdict(item: Item, rec: dict[str, Any]) -> tuple[str, float, str, st
     calls = rec.get("tool_calls_made") or []
     for c in calls:
         env.call(c.get("name", ""), c.get("arguments"))
-    s = score_state(env.state, item.spec["expected"])
+    s = score_episode(env, item)
     v, pts, det = apply_text_call_rule(
         s.verdict.value,
         s.points,

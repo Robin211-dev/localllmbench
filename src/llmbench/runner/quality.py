@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from llmbench.agentic.codelab import score_episode
 from llmbench.agentic.envs import make_env
 from llmbench.agentic.loop import run_episode
 from llmbench.agentic.textcalls import has_text_tool_call, tool_names
@@ -17,7 +18,6 @@ from llmbench.config import Preset
 from llmbench.ollama.client import ChatResult, OllamaClient, OllamaError
 from llmbench.perf.runner import preset_options
 from llmbench.scorers.base import ModelOutput
-from llmbench.scorers.end_state import score_state
 from llmbench.tasks.base import Item
 
 VERLAUF_MAX = 20_000
@@ -214,7 +214,8 @@ def _run_agent_item(
     ag = it.meta["agent"]
     try:
         env = make_env(ag["env"], copy.deepcopy(ag["initial_state"]), ag.get("fail_once"))
-        expected = it.spec["expected"]
+        if ag["env"] != "codelab":
+            _ = it.spec["expected"]  # Pflichtfeld prüfen
     except (KeyError, ValueError, TypeError) as exc:
         return {
             **base,
@@ -247,7 +248,7 @@ def _run_agent_item(
             "truncated": False,
         }
     verlauf = json.dumps(ep.messages, ensure_ascii=False)[:VERLAUF_MAX]
-    s = score_state(env.state, expected)
+    s = score_episode(env, it)
     verdict, points, detail = s.verdict.value, s.points, s.detail
     verdict, points, detail = apply_text_call_rule(
         verdict,

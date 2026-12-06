@@ -395,6 +395,10 @@ ENVS: dict[str, type[Env]] = {"kalender": Kalender, "shop": Shop, "dateien": Dat
 def make_env(
     name: str, initial_state: dict[str, Any], fail_once: dict[str, str] | None = None
 ) -> Env:
+    if name == "codelab":  # lazy: codelab.py importiert dieses Modul
+        from llmbench.agentic.codelab import CodeLab
+
+        return CodeLab(initial_state, fail_once)
     if name not in ENVS:
         raise ValueError(f"Unbekannte Umgebung: {name}")
     return ENVS[name](initial_state, fail_once)

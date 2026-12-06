@@ -14,7 +14,8 @@ def test_real_config_valid():
     cfg = load_all(paths.CONFIG_DIR)
     assert {"greedy", "reliability"} <= set(cfg.presets.presets)
     assert cfg.suites.suites["perf"].repeats == 5
-    assert len(cfg.models.models) == 3
+    names = [m.name for m in cfg.models.models]
+    assert names and len(names) == len(set(names))  # Modellliste ist Nutzerkonfiguration
 
 
 def test_digest_ok(tmp_path):

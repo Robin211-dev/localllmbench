@@ -40,3 +40,10 @@ suites:
     items_per_area: 60
     repeats: 1
     warmup: 1
+  code_agentic:
+    version: "0.1"
+    preset: greedy
+    areas: [code_agentic]
+    items_per_area: 10
+    repeats: 1
+    warmup: 1
