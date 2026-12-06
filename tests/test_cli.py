@@ -14,7 +14,7 @@ def test_doctor_exit(monkeypatch):
 
 
 def test_stubs():
-    for cmd in ("run", "report"):
+    for cmd in ("run",):
         r = runner.invoke(cli.app, [cmd])
         assert r.exit_code == 2
         assert "noch nicht implementiert" in r.output

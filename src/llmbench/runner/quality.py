@@ -24,6 +24,24 @@ VERLAUF_MAX = 20_000
 TEXT_CALL_DETAIL = "Tool-Aufruf als Text statt nativ (Formatfehler)"
 
 
+def apply_text_call_rule(
+    verdict: str,
+    points: float,
+    detail: str,
+    *,
+    content: str,
+    tools: list[dict[str, Any]] | None,
+    made_calls: bool,
+    only_if_not_correct: bool = False,
+) -> tuple[str, float, str]:
+    """Text-Tool-Aufruf ohne nativen Aufruf wird zum Formatfehler (gemeinsam mit rescore)."""
+    if only_if_not_correct and verdict == "correct":
+        return verdict, points, detail
+    if tools and not made_calls and has_text_tool_call(content, tool_names(tools)):
+        return "format_error", 0.0, TEXT_CALL_DETAIL
+    return verdict, points, detail
+
+
 def _error_verdict(exc: OllamaError) -> str:
     """Modell ohne Tool-Unterstützung: eigener Status, kein Fehler des Laufs."""
     return "unsupported" if "does not support tools" in str(exc) else "error"
@@ -172,8 +190,15 @@ def _run_item(
             detail=s.detail,
             extracted="" if s.extracted is None else str(s.extracted),
         )
-        if it.tools and not r.tool_calls and has_text_tool_call(r.content, tool_names(it.tools)):
-            rec.update(verdict="format_error", points=0.0, detail=TEXT_CALL_DETAIL)
+        v, pts, det = apply_text_call_rule(
+            s.verdict.value,
+            s.points,
+            s.detail,
+            content=r.content,
+            tools=it.tools,
+            made_calls=bool(r.tool_calls),
+        )
+        rec.update(verdict=v, points=pts, detail=det)
     return rec
 
 
@@ -224,12 +249,15 @@ def _run_agent_item(
     verlauf = json.dumps(ep.messages, ensure_ascii=False)[:VERLAUF_MAX]
     s = score_state(env.state, expected)
     verdict, points, detail = s.verdict.value, s.points, s.detail
-    if (
-        verdict != "correct"
-        and not ep.tool_calls_made
-        and has_text_tool_call(ep.final_content, tool_names(env.tools()))
-    ):
-        verdict, points, detail = "format_error", 0.0, TEXT_CALL_DETAIL
+    verdict, points, detail = apply_text_call_rule(
+        verdict,
+        points,
+        detail,
+        content=ep.final_content,
+        tools=env.tools(),
+        made_calls=bool(ep.tool_calls_made),
+        only_if_not_correct=True,
+    )
     return {
         **base,
         "content": ep.final_content,

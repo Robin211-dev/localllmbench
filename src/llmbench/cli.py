@@ -92,13 +92,6 @@ def run() -> None:
     raise typer.Exit(2)
 
 
-@app.command()
-def report() -> None:
-    """Bericht erzeugen (Stub)."""
-    console.print("noch nicht implementiert (M1/M5)")
-    raise typer.Exit(2)
-
-
 @models_app.command("sync")
 def models_sync() -> None:
     """digest/size_bytes/quant in models.yaml aus lokalen Manifesten füllen."""
@@ -568,3 +561,117 @@ def tasks_validate(
     console.print(f"{len(items)} Items geprüft, {len(bad)} Fehler")
     if bad:
         raise typer.Exit(1)
+
+
+def _git_commit() -> str:
+    import subprocess
+
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=paths.ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unbekannt"
+    return res.stdout.strip() or "unbekannt"
+
+
+@app.command()
+def report(
+    runs: Annotated[list[Path], typer.Argument(help="Lauf-IDs oder -Pfade")],
+    out: Annotated[Path | None, typer.Option("--out", help="Ausgabedatei (HTML)")] = None,
+    no_rescore: Annotated[
+        bool, typer.Option("--no-rescore", help="Keine Neubewertung, gespeicherte Urteile")
+    ] = False,
+) -> None:
+    """HTML-Bericht aus Qualitäts- und Perf-Läufen erzeugen (schreibt nie nach runs/)."""
+    from datetime import datetime
+
+    from llmbench import __version__
+    from llmbench.report.html import PerfInput, QualityInput, render_report
+
+    qdirs: list[Path] = []
+    pdirs: list[Path] = []
+    for r in runs:
+        d = _resolve_run(r)
+        mf = d / "manifest.json"
+        if not mf.is_file():
+            console.print(f"[red]Kein manifest.json in {escape(str(d))}[/]")
+            raise typer.Exit(1)
+        kind = json.loads(mf.read_text(encoding="utf-8")).get("kind")
+        if kind == "quality":
+            qdirs.append(d)
+        elif kind == "perf":
+            pdirs.append(d)
+        else:
+            console.print(f"[red]Unbekannte Lauf-Art {escape(str(kind))} in {escape(str(d))}[/]")
+            raise typer.Exit(1)
+
+    quality: list[Any] = []
+    rescore_meta: dict[str, Any] = {"done": False, "changed": 0, "transitions": {}}
+    groups: list[str] = []
+    if qdirs:
+        from llmbench.runner.quality import load_results
+
+        records: list[dict[str, Any]] = []
+        manifests: list[dict[str, Any]] = []
+        if not no_rescore:
+            from llmbench.analysis.rescore import rescore_run
+        for d in qdirs:
+            manifests.append(json.loads((d / "manifest.json").read_text(encoding="utf-8")))
+            if no_rescore:
+                records += load_results(d / "results.jsonl")
+                continue
+            res = rescore_run(d)
+            recs, info = res
+            records += list(recs)
+            rescore_meta["done"] = True
+            rescore_meta["changed"] += int(getattr(info, "changed", 0))
+            for k, v in dict(getattr(info, "transitions", {}) or {}).items():
+                rescore_meta["transitions"][k] = rescore_meta["transitions"].get(k, 0) + v
+        from llmbench.analysis.stats import analyze
+
+        analysis = analyze(records)
+        quality.append(QualityInput(analysis=analysis, manifests=manifests))
+        for rk in analysis.get("ranking") or []:
+            groups.append(f"{rk.get('group')}: {rk.get('model')}")
+
+    perf = []
+    for d in pdirs:
+        sfile = d / "summary.json"
+        if sfile.is_file():
+            summ = json.loads(sfile.read_text(encoding="utf-8"))
+        elif (d / "perf.jsonl").is_file():
+            summ = stats.summarize(stats.load_records(d / "perf.jsonl"))
+        else:
+            console.print(f"[red]Weder summary.json noch perf.jsonl in {escape(str(d))}[/]")
+            raise typer.Exit(1)
+        perf.append(
+            PerfInput(
+                manifest=json.loads((d / "manifest.json").read_text(encoding="utf-8")),
+                summary=summ,
+            )
+        )
+
+    now = datetime.now()
+    meta = {
+        "generated": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "version": __version__,
+        "commit": _git_commit(),
+        "rescore": rescore_meta,
+    }
+    html_text = render_report(quality, perf, meta)
+    default = paths.ROOT / "reports" / f"bericht-{now:%Y%m%d-%H%M%S}.html"
+    target = out if out is not None else default
+    if target.resolve().is_relative_to(paths.RUNS_DIR.resolve()):
+        console.print("[red]Ausgabe nach runs/ ist nicht erlaubt.[/]")
+        raise typer.Exit(1)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(html_text, encoding="utf-8")
+    console.print(f"Bericht: {escape(str(target))}", highlight=False)
+    for g in groups:
+        console.print(f"  Gruppe {escape(g)}", highlight=False)
